@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>ドップラー効果：俯瞰モデル</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; text-align: center; background-color: #f0f2f5; margin: 0; padding: 20px; color: #222; font-size: 16px; }
+        .container { display: inline-block; background: white; padding: 30px; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.15); width: 1000px; }
+        canvas { background-color: #ffffff; border: 2px solid #eee; border-radius: 10px; display: block; margin: 0 auto; }
+        
+        .stats-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 15px; margin-bottom: 25px; background: #1a1a1a; padding: 20px; border-radius: 10px; color: white; }
+        .stat-box { border-right: 1px solid #444; padding: 0 5px; }
+        .stat-box:last-child { border-right: none; }
+        .stat-label { font-size: 15px; color: #aaa; margin-bottom: 8px; font-weight: 600; }
+        .stat-value { font-size: 2.2em; font-family: 'Consolas', monospace; color: #51ff00; font-weight: bold; min-height: 1.2em; }
+        .stat-unit { font-size: 0.45em; color: #888; margin-left: 4px; vertical-align: middle; }
+
+        .ui-panel { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; margin-top: 25px; text-align: left; }
+        .control-group { background: #fafafa; padding: 15px; border-radius: 10px; border-top: 5px solid #333; position: relative; }
+        .control-group strong { font-size: 18px; display: block; margin-bottom: 5px; color: #222; }
+        .env-group { border-top-color: #27ae60; }
+        .source-group { border-top-color: #e63946; }
+        .obs-group { border-top-color: #007bff; }
+        
+        label { display: block; font-size: 16px; font-weight: bold; margin-bottom: 8px; color: #444; margin-top: 12px; }
+        input[type=range] { width: 100%; margin-bottom: 8px; cursor: pointer; }
+        
+        .slider-container { position: relative; padding-bottom: 16px; margin-bottom: 4px; }
+        .slider-container input[type=range] { width: 100%; margin-bottom: 2px; display: block; }
+        .zero-marker { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); font-size: 12px; color: #888; line-height: 1; pointer-events: none; }
+        .zero-marker::before { content: ''; position: absolute; left: 50%; top: -6px; width: 2px; height: 5px; background: #aaa; transform: translateX(-50%); }
+
+        .value-display { font-family: 'Consolas', monospace; color: #d63031; float: right; font-weight: bold; font-size: 18px; background: #eee; padding: 2px 8px; border-radius: 4px; }
+        
+        /* トグルスイッチのスタイル */
+        .toggle-container { display: flex; align-items: center; margin-top: 20px; cursor: pointer; width: fit-content; }
+        .toggle-container input { display: none; }
+        .toggle-slider { position: relative; width: 44px; height: 24px; background-color: #ccc; border-radius: 24px; transition: .4s; margin-right: 12px; }
+        .toggle-slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: white; border-radius: 50%; transition: .4s; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+        .toggle-container input:checked + .toggle-slider { background-color: #007bff; }
+        .toggle-container input:checked + .toggle-slider:before { transform: translateX(20px); }
+        .toggle-label { font-size: 16px; font-weight: bold; color: #444; }
+        
+        /* 0m/sにするボタンのスタイル */
+        .zero-btn { position: absolute; top: 12px; right: 15px; font-size: 12px; padding: 5px 10px; border: 1px solid #ccc; border-radius: 4px; background: #fff; cursor: pointer; color: #555; font-weight: bold; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+        .zero-btn:hover { background: #f0f0f0; }
+        .zero-btn:active { background: #e0e0e0; box-shadow: none; transform: translateY(1px); }
+
+        .btn-panel { margin-top: 30px; display: flex; justify-content: center; gap: 20px; flex-wrap: wrap; }
+        button.main-btn { padding: 14px 35px; font-size: 17px; font-weight: bold; cursor: pointer; border: 1px solid #ccc; border-radius: 8px; background: #fff; box-shadow: 0 4px 0 #eee; transition: all 0.2s; }
+        button.main-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #eee; }
+        #reset-btn { background-color: #d63031; color: white; border: none; box-shadow: 0 4px 0 #b32d2e; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="stats-grid">
+        <div class="stat-box">
+            <div class="stat-label">音速</div>
+            <div class="stat-value">150<span class="stat-unit">m/s</span></div>
+        </div>
+        <div class="stat-box">
+            <div class="stat-label">元の周波数</div>
+            <div class="stat-value" id="f0-val">20<span class="stat-unit">Hz</span></div>
+        </div>
+        <div class="stat-box">
+            <div class="stat-label">直接音</div>
+            <div class="stat-value" id="f-prime-val">---</div>
+        </div>
+        <div class="stat-box">
+            <div class="stat-label">反射音</div>
+            <div class="stat-value" id="f-ref-val">---</div>
+        </div>
+        <div class="stat-box">
+            <div class="stat-label">うなり</div>
+            <div class="stat-value" id="beat-val">---</div>
+        </div>
+    </div>
+
+    <canvas id="dopplerCanvas" width="900" height="300"></canvas>
+
+    <div class="ui-panel">
+        <div class="control-group env-group">
+            <strong>環境</strong>
+            <button class="zero-btn" data-target="wind-slider">0m/sにする</button>
+            <label>風速 (w) <span class="value-display" id="wind-txt">0 m/s</span></label>
+            <div class="slider-container">
+                <input type="range" id="wind-slider" min="-149" max="149" value="0" step="1">
+                <div class="zero-marker">0</div>
+            </div>
+            
+            <label class="toggle-container" style="margin-bottom: 5px;">
+                <input type="checkbox" id="wall-toggle">
+                <div class="toggle-slider"></div>
+                <span class="toggle-label">反射壁を表示する</span>
+            </label>
+            
+            <!-- 反射壁の速度スライダー (トグルの下) -->
+            <div id="wall-speed-control" style="position: relative; margin-top: 15px; padding-top: 15px; border-top: 1px dashed #ccc; transition: opacity 0.3s;">
+                <button class="zero-btn" data-target="vwall-slider" style="top: 12px; right: 0;">0m/sにする</button>
+                <label style="margin-top: 0;">反射壁の速度 (v_w) <span class="value-display" id="vwall-txt">0 m/s</span></label>
+                <div class="slider-container">
+                    <input type="range" id="vwall-slider" min="-50" max="50" value="0" step="1">
+                    <div class="zero-marker">0</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="control-group source-group">
+            <strong>音源</strong>
+            <button class="zero-btn" data-target="vs-slider">0m/sにする</button>
+            <label>音源の速度 (vₛ) <span class="value-display" id="vs-txt">0 m/s</span></label>
+            <div class="slider-container">
+                <input type="range" id="vs-slider" min="-149" max="149" value="0" step="1">
+                <div class="zero-marker">0</div>
+            </div>
+            
+            <label>音源の周波数 (f₀) <span class="value-display" id="f0-txt">20 Hz</span></label>
+            <input type="range" id="f0-slider" min="10" max="50" value="20" step="1">
+        </div>
+
+        <div class="control-group obs-group">
+            <strong>観測者</strong>
+            <button class="zero-btn" data-target="vo-slider">0m/sにする</button>
+            <label>観測者の速度 (vₒ) <span class="value-display" id="vo-txt">0 m/s</span></label>
+            <div class="slider-container">
+                <input type="range" id="vo-slider" min="-149" max="149" value="0" step="1">
+                <div class="zero-marker">0</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="btn-panel">
+        <button id="pause-btn" class="main-btn">▶ 再生</button>
+        <button id="reset-btn" class="main-btn">全リセット</button>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('dopplerCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    const f0Stat = document.getElementById('f0-val');
+    const fPrimeStat = document.getElementById('f-prime-val');
+    const fRefStat = document.getElementById('f-ref-val');
+    const beatStat = document.getElementById('beat-val');
+
+    // 物理定数と縮尺設定
+    const V_SOUND = 150; 
+    const SCALE = 0.5;       // 俯瞰スケール (1m = 0.5px)
+    const INIT_SOURCE_X = 300; 
+    const INIT_OBSERVER_X = 900; 
+
+    let source = { x: INIT_SOURCE_X, y: 180, vx: 0 };
+    let observer = { x: INIT_OBSERVER_X, y: 180, vx: 0 };
+    let wall = { x: 1640, vx: 0 }; // 反射壁のオブジェクト
+    let waves = [];
+    let isPaused = true;
+    let waveTimer = 0;
+    const SIM_SPEED = 1.6;
+
+    // ドラッグ操作用の変数
+    let isDraggingObserver = false;
+    let isDraggingWall = false;
+    let dragOffsetX = 0;
+    let dragWallOffsetX = 0;
+
+    const sliders = {
+        wind: document.getElementById('wind-slider'),
+        vwall: document.getElementById('vwall-slider'),
+        vs: document.getElementById('vs-slider'),
+        vo: document.getElementById('vo-slider'),
+        f0: document.getElementById('f0-slider'),
+        windTxt: document.getElementById('wind-txt'),
+        vwallTxt: document.getElementById('vwall-txt'),
+        vsTxt: document.getElementById('vs-txt'),
+        voTxt: document.getElementById('vo-txt'),
+        f0Txt: document.getElementById('f0-txt')
+    };
+
+    function updatePhysics() {
+        const wind = parseFloat(sliders.wind.value);
+        const vs = parseFloat(sliders.vs.value);
+        const vo = parseFloat(sliders.vo.value);
+        const f0 = parseFloat(sliders.f0.value);
+        const showWall = document.getElementById('wall-toggle').checked;
+        
+        // 壁が非表示の場合は速度を0として扱い、UIも薄くする
+        const wallSpeedControl = document.getElementById('wall-speed-control');
+        const vwall = showWall ? parseFloat(sliders.vwall.value) : 0;
+        if (showWall) {
+            wallSpeedControl.style.opacity = '1';
+            wallSpeedControl.style.pointerEvents = 'auto';
+        } else {
+            wallSpeedControl.style.opacity = '0.4';
+            wallSpeedControl.style.pointerEvents = 'none';
+        }
+
+        sliders.windTxt.textContent = wind + " m/s";
+        sliders.vwallTxt.textContent = parseFloat(sliders.vwall.value) + " m/s"; // UI表示はそのまま
+        sliders.vsTxt.textContent = vs + " m/s";
+        sliders.voTxt.textContent = vo + " m/s";
+        sliders.f0Txt.textContent = f0 + " Hz";
+        f0Stat.innerHTML = f0 + '<span class="stat-unit">Hz</span>';
+
+        // 直接音のドップラー効果計算 (風速を考慮)
+        const dirObs = (observer.x > source.x) ? 1 : -1;
+        const numPrime = V_SOUND + dirObs * (wind - vo);
+        const denPrime = V_SOUND + dirObs * (wind - vs);
+        let f_prime = 0;
+        if (denPrime > 0) f_prime = f0 * numPrime / denPrime;
+        
+        let isDirectReached = false;
+        waves.forEach(w => {
+            if (Math.abs(w.x - observer.x) <= w.r) {
+                isDirectReached = true;
+            }
+        });
+
+        if (isDirectReached) {
+            fPrimeStat.innerHTML = f_prime.toFixed(1) + '<span class="stat-unit">Hz</span>';
+        } else {
+            fPrimeStat.innerHTML = "---";
+        }
+
+        let isRefReached = false;
+        let f_ref = 0;
+        if (showWall) {
+            waves.forEach(w => {
+                if (w.reflected) {
+                    if (Math.abs(w.ref_x - observer.x) <= w.r) isRefReached = true;
+                }
+            });
+        }
+
+        // 反射音のドップラー効果計算 (風速と壁の速度を考慮)
+        if (isRefReached) {
+            const dirWall = (wall.x > source.x) ? 1 : -1;
+            
+            // 壁に入射する周波数
+            const numWall = V_SOUND + dirWall * wind - dirWall * vwall;
+            const denWall = V_SOUND + dirWall * (wind - vs);
+            let f_wall = 0;
+            if (denWall > 0) f_wall = f0 * numWall / denWall;
+            
+            // 壁から観測者へ向かう反射音の周波数
+            const dirObsToWall = (observer.x > wall.x) ? 1 : -1;
+            const numRef = V_SOUND + dirObsToWall * (wind - vo);
+            const denRef = V_SOUND + dirObsToWall * wind - dirObsToWall * vwall;
+            if (denRef > 0) f_ref = f_wall * numRef / denRef;
+            
+            fRefStat.innerHTML = f_ref.toFixed(1) + '<span class="stat-unit">Hz</span>';
+        } else {
+            fRefStat.innerHTML = "---";
+        }
+
+        if (isDirectReached && isRefReached) {
+            beatStat.innerHTML = Math.abs(f_prime - f_ref).toFixed(1) + '<span class="stat-unit">Hz</span>';
+        } else {
+            beatStat.innerHTML = "---";
+        }
+
+        if (isPaused) return;
+
+        let stopAnimation = false;
+        const maxRight = (canvas.width / SCALE) - 10;
+
+        // 音源と壁の移動処理
+        let nextSourceX = source.x + (vs * SIM_SPEED) / 60;
+        let nextWallX = wall.x;
+        
+        if (showWall) {
+            nextWallX += (vwall * SIM_SPEED) / 60;
+            
+            // 壁が画面右端に到達したかの判定
+            if (nextWallX >= maxRight) {
+                nextWallX = maxRight;
+                if (vwall > 0) stopAnimation = true;
+            }
+        }
+
+        // 音源が壁に到達したかの判定 (壁表示中のみ)
+        if (showWall && nextSourceX >= nextWallX) {
+            nextSourceX = nextWallX;
+            // 音源の方が壁より速く、相対的に近づいている場合のみ停止
+            if (vs > vwall) stopAnimation = true;
+        }
+        
+        source.x = nextSourceX;
+        wall.x = nextWallX;
+        
+        // 観測者の移動と画面端到達判定
+        let nextObserverX = observer.x;
+        if (!isDraggingObserver) {
+            nextObserverX += (vo * SIM_SPEED) / 60;
+        }
+
+        if (nextObserverX <= 0) {
+            nextObserverX = 0;
+            if (vo < 0) stopAnimation = true;
+        } else if (nextObserverX >= maxRight) {
+            nextObserverX = maxRight;
+            if (vo > 0) stopAnimation = true;
+        }
+
+        // 観測者が壁に衝突したかの判定 (壁表示中のみ)
+        if (showWall && nextObserverX >= wall.x) {
+            nextObserverX = wall.x;
+            // 観測者と壁が相対的に近づいてぶつかった場合のみ停止
+            if (vo > vwall) stopAnimation = true;
+        }
+        
+        observer.x = nextObserverX;
+
+        if (stopAnimation) {
+            isPaused = true;
+            document.getElementById('pause-btn').textContent = "▶ 再生";
+            return;
+        }
+
+        waveTimer += SIM_SPEED;
+        const visual_f0 = f0 / 10; 
+        const waveInterval = 60 / visual_f0;
+        if (waveTimer >= waveInterval) {
+            waves.push({ x: source.x, y: source.y, r: 0, reflected: false, ref_x: 0 });
+            waveTimer %= waveInterval;
+        }
+
+        waves = waves.filter(w => {
+            w.r += (V_SOUND * SIM_SPEED) / 60;
+            w.x += (wind * SIM_SPEED) / 60; 
+            
+            // 壁に波が到達したかどうかの判定（動く壁の座標を使用）
+            if (showWall && !w.reflected && (w.x + w.r) >= wall.x) {
+                w.reflected = true;
+                w.ref_x = 2 * wall.x - w.x; // 反射した瞬間の鏡像の中心
+            } else if (showWall && w.reflected) {
+                w.ref_x += (wind * SIM_SPEED) / 60; 
+            }
+            
+            if (!showWall && w.reflected) w.reflected = false; 
+            
+            if (w.reflected) {
+                const refLeftEdge = w.ref_x - w.r;
+                return refLeftEdge > 0;
+            } else {
+                return w.r <= 2500;
+            }
+        });
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const showWall = document.getElementById('wall-toggle').checked;
+        
+        ctx.strokeStyle = "#eee"; 
+        ctx.beginPath(); 
+        ctx.moveTo(0, 210); 
+        ctx.lineTo(canvas.width, 210); 
+        ctx.stroke();
+        
+        if (showWall) {
+            ctx.fillStyle = "#95a5a6"; 
+            ctx.fillRect(wall.x * SCALE, 60, 10, 200);
+        }
+
+        waves.forEach(w => {
+            ctx.lineWidth = 1.2;
+            ctx.strokeStyle = "rgba(0,0,0,0.4)";
+            ctx.beginPath(); 
+            ctx.arc(w.x * SCALE, w.y, w.r * SCALE, 0, Math.PI * 2); 
+            ctx.stroke();
+
+            if(showWall && w.reflected) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(0, 0, wall.x * SCALE, canvas.height); // 動く壁でクリッピング
+                ctx.clip();
+                ctx.strokeStyle = "rgba(231, 76, 60, 0.7)";
+                ctx.beginPath();
+                ctx.arc(w.ref_x * SCALE, w.y, w.r * SCALE, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            }
+        });
+
+        const ox = observer.x * SCALE;
+        const oy = 185;
+        ctx.strokeStyle = "#007bff";
+        ctx.fillStyle = "#007bff";
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(ox, oy, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(ox, oy + 5); ctx.lineTo(ox, oy + 15); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ox - 5, oy + 8); ctx.lineTo(ox + 5, oy + 8); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ox, oy + 15); ctx.lineTo(ox - 4, oy + 24); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ox, oy + 15); ctx.lineTo(ox + 4, oy + 24); ctx.stroke();
+
+        const sx = source.x * SCALE;
+        const sy = 180;
+        ctx.fillStyle = "#ffffff";
+        ctx.strokeStyle = "#e63946";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(sx - 20, sy, 40, 20);
+        ctx.strokeRect(sx - 20, sy, 40, 20);
+        ctx.fillStyle = "#e63946";
+        ctx.fillRect(sx - 20, sy + 8, 40, 4);
+        ctx.fillStyle = "#333";
+        ctx.fillRect(sx + 8, sy + 2, 8, 6);
+        ctx.fillStyle = "#333";
+        ctx.beginPath(); ctx.arc(sx - 12, sy + 20, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(sx + 12, sy + 20, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#e63946";
+        ctx.beginPath(); ctx.ellipse(sx - 5, sy - 2, 6, 3, 0, 0, Math.PI * 2); ctx.fill();
+
+        // 風速の向きを矢印で表示
+        const wind = parseFloat(sliders.wind.value);
+        if (wind !== 0) {
+            ctx.save();
+            ctx.font = "bold 15px sans-serif";
+            ctx.fillStyle = "#888";
+            ctx.textAlign = "left";
+            ctx.fillText("風向き", 20, 25);
+            
+            ctx.strokeStyle = "#3498db";
+            ctx.fillStyle = "#3498db";
+            ctx.lineWidth = 3;
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+            
+            ctx.beginPath();
+            const startX = 20;
+            const startY = 40;
+            const arrowLength = 40; 
+            const endX = wind > 0 ? startX + arrowLength : startX;
+            const trueStartX = wind > 0 ? startX : startX + arrowLength;
+            
+            ctx.moveTo(trueStartX, startY);
+            ctx.lineTo(endX, startY);
+            
+            const headLen = 8;
+            if (wind > 0) {
+                ctx.moveTo(endX - headLen, startY - headLen*0.6);
+                ctx.lineTo(endX, startY);
+                ctx.lineTo(endX - headLen, startY + headLen*0.6);
+            } else {
+                ctx.moveTo(endX + headLen, startY - headLen*0.6);
+                ctx.lineTo(endX, startY);
+                ctx.lineTo(endX + headLen, startY + headLen*0.6);
+            }
+            ctx.stroke();
+            
+            ctx.font = "14px sans-serif";
+            ctx.fillText(Math.abs(wind) + " m/s", 20, 58);
+            ctx.restore();
+        }
+
+        updatePhysics();
+        requestAnimationFrame(draw);
+    }
+
+    document.getElementById('pause-btn').onclick = function(e) {
+        isPaused = !isPaused;
+        e.target.textContent = isPaused ? "▶ 再生" : "❚❚ 停止";
+    };
+
+    document.getElementById('reset-btn').onclick = () => {
+        source.x = INIT_SOURCE_X;
+        observer.x = INIT_OBSERVER_X;
+        wall.x = 1640; // 壁の位置もリセット
+        waves = [];
+        isPaused = true;
+        waveTimer = 0;
+        document.getElementById('pause-btn').textContent = "▶ 再生";
+        fRefStat.innerHTML = "---";
+        beatStat.innerHTML = "---";
+        
+        sliders.vs.value = 0;
+        sliders.vo.value = 0;
+        sliders.wind.value = 0;
+        sliders.vwall.value = 0;
+        sliders.f0.value = 20;
+    };
+
+    // 0m/sにするボタンのイベント設定
+    document.querySelectorAll('.zero-btn').forEach(btn => {
+        btn.onclick = function() {
+            const targetId = this.getAttribute('data-target');
+            document.getElementById(targetId).value = 0;
+        };
+    });
+
+    // --- 観測者と壁のドラッグ操作機能 ---
+    function getMousePos(evt) {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        let clientX = evt.clientX;
+        let clientY = evt.clientY;
+        if (evt.touches && evt.touches.length > 0) {
+            clientX = evt.touches[0].clientX;
+            clientY = evt.touches[0].clientY;
+        }
+        return {
+            x: (clientX - rect.left) * scaleX,
+            y: (clientY - rect.top) * scaleY
+        };
+    }
+
+    function handlePointerDown(e) {
+        const pos = getMousePos(e);
+        const ox = observer.x * SCALE;
+        const oy = 185;
+        
+        // 観測者の判定
+        if (pos.x >= ox - 20 && pos.x <= ox + 20 && pos.y >= oy - 15 && pos.y <= oy + 35) {
+            isDraggingObserver = true;
+            dragOffsetX = pos.x - ox;
+            if (e.cancelable) e.preventDefault();
+            return;
+        }
+
+        // 反射壁の判定
+        const showWall = document.getElementById('wall-toggle').checked;
+        const wx = wall.x * SCALE;
+        if (showWall && pos.x >= wx - 15 && pos.x <= wx + 25 && pos.y >= 60 && pos.y <= 260) {
+            isDraggingWall = true;
+            dragWallOffsetX = pos.x - wx;
+            if (e.cancelable) e.preventDefault();
+        }
+    }
+
+    function handlePointerMove(e) {
+        const pos = getMousePos(e);
+        const ox = observer.x * SCALE;
+        const oy = 185;
+        const showWall = document.getElementById('wall-toggle').checked;
+        const wx = wall.x * SCALE;
+
+        if (isDraggingObserver) {
+            let newX = (pos.x - dragOffsetX) / SCALE;
+            if (newX < 0) newX = 0;
+            const maxRight = (canvas.width / SCALE) - 10;
+            if (newX > maxRight) newX = maxRight;
+            
+            // 壁を表示している場合は、観測者が壁を越えられないようにする
+            if (showWall && newX > wall.x) {
+                newX = wall.x;
+            }
+            
+            observer.x = newX;
+            canvas.style.cursor = 'grabbing';
+            if (e.cancelable) e.preventDefault();
+        } else if (isDraggingWall) {
+            let newX = (pos.x - dragWallOffsetX) / SCALE;
+            const maxRight = (canvas.width / SCALE) - (10 / SCALE);
+            
+            // 壁は観測者より左に行けないようにする
+            if (newX < observer.x) newX = observer.x;
+            if (newX > maxRight) newX = maxRight;
+            
+            wall.x = newX;
+            canvas.style.cursor = 'grabbing';
+            if (e.cancelable) e.preventDefault();
+        } else {
+            const isHoverObserver = pos.x >= ox - 20 && pos.x <= ox + 20 && pos.y >= oy - 15 && pos.y <= oy + 35;
+            const isHoverWall = showWall && pos.x >= wx - 15 && pos.x <= wx + 25 && pos.y >= 60 && pos.y <= 260;
+            canvas.style.cursor = (isHoverObserver || isHoverWall) ? 'grab' : 'default';
+        }
+    }
+
+    function handlePointerUp(e) {
+        isDraggingObserver = false;
+        isDraggingWall = false;
+        canvas.style.cursor = 'default';
+    }
+
+    canvas.addEventListener('mousedown', handlePointerDown);
+    canvas.addEventListener('mousemove', handlePointerMove);
+    window.addEventListener('mouseup', handlePointerUp);
+
+    canvas.addEventListener('touchstart', handlePointerDown, {passive: false});
+    canvas.addEventListener('touchmove', handlePointerMove, {passive: false});
+    window.addEventListener('touchend', handlePointerUp);
+
+    draw();
+</script>
+</body>
+</html>
