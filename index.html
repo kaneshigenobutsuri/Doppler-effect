@@ -466,6 +466,17 @@
         e.target.textContent = isPaused ? "▶ 再生" : "❚❚ 停止";
     };
 
+    // スペースキーで再生/一時停止の切り替え、スクロール防止
+    document.addEventListener('keydown', function(e) {
+        if (e.code === 'Space' || e.key === ' ') {
+            e.preventDefault(); // 画面スクロールなどのデフォルト動作を防ぐ
+            document.activeElement.blur(); // ボタン等にフォーカスがある場合の二重発火を防ぐ
+            
+            isPaused = !isPaused;
+            document.getElementById('pause-btn').textContent = isPaused ? "▶ 再生" : "❚❚ 停止";
+        }
+    });
+
     document.getElementById('reset-btn').onclick = () => {
         source.x = INIT_SOURCE_X;
         observer.x = INIT_OBSERVER_X;
